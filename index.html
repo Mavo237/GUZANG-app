@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guzang Cooperative</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui}body{margin:0;background:#f3f0e8;color:#1a2b1a}
+header{background:#14532d;color:#fff;padding:16px;text-align:center}
+.card{background:#fff;margin:14px;padding:16px;border-radius:16px;box-shadow:0 4px 14px #0001}
+input,select,button{width:100%;padding:12px;margin:7px 0;border-radius:10px;border:1px solid #ddd;font-size:16px}
+button{background:#16a34a;color:#fff;border:0;font-weight:700;cursor:pointer}
+button.sec{background:#fff;color:#14532d;border:1px solid #14532d}
+.hidden{display:none}.row{display:flex;gap:10px}.pill{background:#dcfce7;padding:10px;border-radius:12px;text-align:center;flex:1}
+small{color:#666}
+</style>
+</head>
+<body>
+<header><h2 style="margin:0">🌱 GUZANG COOPERATIVE</h2><small style="color:#d1fae5">Buea • Save • Borrow • Grow Together</small></header>
+
+<div id="auth" class="card">
+<h3>Welcome to Guzang</h3>
+<p><small>Login or create account. Your data saves for real in Firebase.</small></p>
+<input id="name" placeholder="Full Name (for Register)">
+<input id="email" placeholder="Email" type="email">
+<input id="password" placeholder="Password (6+ characters)" type="password">
+<button onclick="register()">Create Account</button>
+<button class="sec" onclick="login()">Login</button>
+<p id="msg"><small></small></p>
+</div>
+
+<div id="app" class="card hidden">
+<h3 id="welcome">Welcome 👋</h3>
+<p><small id="userEmail"></small> • <span id="memberId"></span></p>
+<div class="row"><div class="pill"><b id="savings">0 FCFA</b><br><small>Total Savings</small></div>
+<div class="pill"><b id="loan">0 FCFA</b><br><small>Active Loan</small></div></div>
+<h4>Add Savings</h4>
+<input id="amount" type="number" placeholder="Amount in FCFA e.g 5000">
+<select id="purpose"><option>Savings</option><option>Shares</option><option>Loan Repayment</option></select>
+<button onclick="addSavings()">Save Now</button>
+<h4>Request Loan</h4>
+<input id="loanAmount" type="number" placeholder="Loan amount FCFA">
+<button class="sec" onclick="requestLoan()">Request Loan</button>
+<h4>Recent Activity</h4><div id="list"></div>
+<button class="sec" onclick="logout()">Logout</button>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,setDoc,getDoc,collection,addDoc,query,where,orderBy,onSnapshot,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAfGCM4tcUbfvbCs2Yede_pRy069ewu_Qk",
+  authDomain: "guzang-cooperative.firebaseapp.com",
+  projectId: "guzang-cooperative",
+  storageBucket: "guzang-cooperative.firebasestorage.app",
+  messagingSenderId: "526606815698",
+  appId: "1:526606815698:web:ddca8e33a77e560f35f80b",
+  measurementId: "G-Z60K41YCQH"
+};
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+let currentUser=null;
+
+window.register = async()=>{
+  try{
+    const cred = await createUserWithEmailAndPassword(auth, email.value, password.value);
+    await setDoc(doc(db,"users",cred.user.uid),{name:name.value,email:email.value,createdAt:serverTimestamp(),savings:0,loan:0,memberId:"GZ-"+Math.floor(1000+Math.random()*9000)});
+    msg.innerText="Account created! ✅";
+  }catch(e){ msg.innerText=e.message; }
+};
+window.login = async()=>{
+  try{ await signInWithEmailAndPassword(auth,email.value,password.value); }
+  catch(e){ msg.innerText=e.message; }
+};
+window.logout = ()=> signOut(auth);
+
+onAuthStateChanged(auth, async(user)=>{
+  if(!user){ auth.classList.remove("hidden"); app.classList.add("hidden"); return; }
+  currentUser=user; auth.classList.add("hidden"); app.classList.remove("hidden");
+  const snap = await getDoc(doc(db,"users",user.uid));
+  const d = snap.data()||{};
+  welcome.innerText="Welcome, "+(d.name||"Member")+" 👋";
+  userEmail.innerText=user.email; memberId.innerText=d.memberId||"";
+  savings.innerText=(d.savings||0).toLocaleString()+" FCFA";
+  loan.innerText=(d.loan||0).toLocaleString()+" FCFA";
+  const q = query(collection(db,"transactions"), where("uid","==",user.uid), orderBy("createdAt","desc"));
+  onSnapshot(q,(s)=>{ list.innerHTML=""; s.forEach(doc=>{ const t=doc.data(); list.innerHTML+=`<p>• ${t.purpose||t.type} - <b>${(t.amount||0).toLocaleString()} FCFA</b> <small>${t.status||""}</small></p>`; }); if(!s.size) list.innerHTML="<small>No activity yet. Make your first savings.</small>"; });
+});
+
+window.addSavings = async()=>{
+  if(!amount.value) return alert("Enter amount");
+  await addDoc(collection(db,"transactions"),{uid:currentUser.uid,amount:Number(amount.value),purpose:purpose.value,type:"savings",status:"Confirmed",createdAt:serverTimestamp()});
+  const ref=doc(db,"users",currentUser.uid); const s=await getDoc(ref); const d=s.data();
+  await setDoc(ref,{...d,savings:(d.savings||0)+Number(amount.value)},{merge:true});
+  amount.value=""; alert("Savings saved ✅");
+};
+window.requestLoan = async()=>{
+  if(!loanAmount.value) return alert("Enter loan amount");
+  await addDoc(collection(db,"transactions"),{uid:currentUser.uid,amount:Number(loanAmount.value),purpose:"Loan Request",type:"loan",status:"Pending Review",createdAt:serverTimestamp()});
+  alert("Loan request sent. Admin go review am ✅"); loanAmount.value="";
+};
+</script>
+</body>
+</html>
